@@ -12,7 +12,7 @@ and the tests use only Node's stdlib `assert`.
 ## Commands
 
 ```
-node test-logic.js    # pure logic lifted out of zuse-care-log.html (289 checks)
+node test-logic.js    # pure logic lifted out of zuse-care-log.html (316 checks)
 node test-sync.js     # the Apps Script backend under stubbed Google services (250 checks)
 ```
 
@@ -171,6 +171,19 @@ Who logged it: `cfg.carer` (per device, kept across a backup restore) becomes
 `note · NAME` — one helper for both the `append` rows and `fixQ.upd`, so they
 agree. `carerOf` reads it back for the double-dose guard.
 
+## Quick log tiles and the chicken grams sheet
+
+- `cfg.quick` (per dog, set from the ✎ Edit sheet by the Quick log heading) is the
+  ordered list of tile ids; missing means the defaults (`QUICK`, or `REGGIE_QUICK`).
+  `tileId` is the item key, plus the fixed qty for Reggie's pair tiles
+  (`c_toilet:💩`). `quickTiles` (tested) drops gone, hidden and stock-only items.
+  `renderAllTypes` also redraws the grid, so item edits and restores reach it.
+- `chickenQty()` returns a Promise from `#gramsSheet` (empty box, focused inside the
+  tap so the number keyboard comes up; Enter or "Log it"; `closeSheet` resolves
+  null). Never put a `confirm()` before it on a tap path: the confirm uses up the
+  tap and the keyboard stays down. `runRoutine` asks for grams first, then the
+  insulin guard, and reads `routineDone` after the wait.
+
 ## The type table `T`
 
 `T` is the single registry of everything the app knows: display name, icon, CSS
@@ -219,6 +232,14 @@ Two wrinkles worth knowing before touching it:
   Because the amount rule can fire with no recent use, a low item can have
   `days === null`; the email and calendar paths on the script side must both
   survive that.
+- **Stopping an item** (the ✕ on a Stock card) sets `cfg.stockOff[t]` to the day
+  and syncs. The pull pulls the Stock tab *before* `pushStock` writes it, so without
+  this the sheet's row recreated the item on every sync (Synulox, 2026-12-03).
+  `stockStopped` skips a sheet row counting from that day or earlier; a newer restock
+  elsewhere brings it back, and "+ Track stock for…" clears the stop. Ceiling: the
+  stop is per phone. Another phone still tracking the item pushes the row back
+  (and the script emails again) until it is stopped there too. Per-day 0 cannot
+  silence an item: 0 means automatic, and `isLowStock` says out at `left<=0` anyway.
 - **A third, separate email.** Prednisolone and Syringes also trigger a vet
   reorder email at `VET_REORDER_DAYS` (10) days of supply, entirely apart from
   `isLowStock`/`STOCK_LOW_DAYS` (7) — a `stock:` key gates the self-reminder,

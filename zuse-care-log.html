@@ -633,7 +633,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <div class="sheet" id="gramsSheet">
   <div class="grab"></div>
   <h2>🍗 Chicken</h2>
-  <div class="fld"><label for="gramsIn">Grams of chicken given</label><input id="gramsIn" type="number" inputmode="numeric" min="1" step="1" enterkeyhint="done" autocomplete="off" placeholder="grams"></div>
+  <div class="fld"><label for="gramsIn">Grams of chicken given</label><input id="gramsIn" onkeydown="if(event.key==='Enter'){event.preventDefault();gramsOk()}" type="number" inputmode="numeric" min="1" step="1" enterkeyhint="done" autocomplete="off" placeholder="grams"></div>
   <div style="display:flex;gap:8px">
     <button class="btn sec" style="margin:0" onclick="closeSheet()">Cancel</button>
     <button class="btn" style="margin:0" onclick="gramsOk()">Log it</button>
@@ -1608,6 +1608,12 @@ function renderChecks(){
   else{btn.textContent=`Log the ${left} left`;btn.className='runbtn';btn.onclick=()=>runRoutine(w)}
 }
 async function runRoutine(w){
+  // Grams first, while still inside the tap: a confirm() before it would use up the tap and the number
+  // keyboard would not come up. Cancel aborts the whole batch, nothing asked or logged yet.
+  const isChk=ty=>ty==='chicken'||(PET&&ty==='c_chicken'), d0=routineDone(w);
+  let grams=null;
+  if(cfg[w].some(([ty],i)=>isChk(ty)&&!d0[i])){grams=await chickenQty();if(grams===null){toast('Cancelled — nothing logged');return}}
+  // Read after the wait: a sync can pull the other phone's entries for this round while the sheet is open.
   const done=routineDone(w);
   // Ask once, before the loop. Declining skips ONLY the insulin line — the
   // food and meds still get logged.
@@ -1616,13 +1622,11 @@ async function runRoutine(w){
   // One timestamp for the whole batch: these were all given at the same
   // round, not a minute apart, so the log should say so too.
   const now=new Date(),date=iso(now),time=hm(now);
-  // Built up first, nothing pushed to `entries` yet: cancelling the chicken
-  // prompt must abort the whole batch, not the entries asked before it.
   const batch=[];
   for(const [i,[ty,q]] of cfg[w].entries()){if(done[i])continue;
     if(ty==='insulin'&&skipInsulin)continue;
     let qty=q;
-    if(ty==='chicken'||(PET&&ty==='c_chicken')){qty=await chickenQty();if(qty===null){toast('Cancelled — nothing logged');return}}
+    if(isChk(ty))qty=grams;
     batch.push({id:uid(),date,time,type:ty,qty,note:''});
   }
   if(!batch.length){toast(skipInsulin?'Insulin skipped — nothing else left':'Nothing left in that routine');return}
@@ -2100,7 +2104,7 @@ function renderStock(){
        it pushes). cfg.stockOff[t] is the day it was stopped: the pull skips any row counting from that day or
        earlier, and the sync that follows rewrites the Stock tab without it, which also ends the script's emails.
        A restock entered on another phone after today still comes through. */
-    del.onclick=()=>{if(!confirm(`Stop tracking ${T[t].n}? It leaves the Stock tab and stops warning you. You can track it again any time.`))return;
+    del.onclick=()=>{if(!confirm(`Stop tracking ${T[t].n}? It leaves the Stock tab and stops warning you on this phone. Do the same on any other phone that tracks it. You can track it again any time.`))return;
       delete cfg.stock[t];cfg.stockOff=cfg.stockOff||{};cfg.stockOff[t]=iso(new Date());saveCfg();renderStockAll();renderStockWarn();pushNotifPlan();
       if(cfg.syncUrl&&cfg.syncKey)syncNow()};
     side.appendChild(del);
@@ -2360,7 +2364,8 @@ function renderQuickEdit(){
   const defs=quickDefs(), on=quickTiles(cfg.quick,defs), onIds=on.map(tileId), box=document.getElementById('quickRows');
   const k0=s=>Array.isArray(s)?s[0]:s;
   const off=quickTiles(defs.map(tileId).concat(LOGGABLE().filter(k=>!defs.some(s=>k0(s)===k))),defs).filter(s=>!onIds.includes(tileId(s)));
-  const set=ids=>{cfg.quick=ids;saveCfg();renderQuick();renderQuickEdit()};
+  // A tile whose item is hidden just now is kept in the saved list, so un-hiding the item brings its tile back.
+  const set=ids=>{cfg.quick=ids.concat((cfg.quick||[]).filter(id=>!ids.includes(id)&&T[id]&&T[id].h));saveCfg();renderQuick();renderQuickEdit()};
   box.innerHTML='';
   on.concat(off).forEach((s,n)=>{
     const{t}=tileLook(s), isOn=n<on.length, row=document.createElement('div');row.className='qrow';
@@ -3022,7 +3027,7 @@ document.getElementById('nav').innerHTML=VIEWS.map(([k,n,i])=>
 
 /* ---------------- custom item UI ---------------- */
 function renderAllTypes(){
-  const el=document.getElementById('allTypes');tileGrid(el,LOGGABLE());
+  const el=document.getElementById('allTypes');tileGrid(el,LOGGABLE());renderQuick(); // an item added, hidden, deleted or restored changes the Quick log too
   const b=document.createElement('button');b.className='q';b.style.setProperty('--c',cvar('--mu'));
   b.innerHTML='<span class="ic">＋</span><span class="nm">New item</span>';b.onclick=()=>openTypeSheet();
   el.appendChild(b);
