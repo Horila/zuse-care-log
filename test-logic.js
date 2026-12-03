@@ -55,7 +55,8 @@ const code = [
   grab('shouldAutoEnd'), grab('haversine'), grab('trackKm'),
   grabConst('BOTTLE'), grabConst('LOW_LEFT'), grabConst('PER_SHOT'), grabConst('FIXED_RATE'), grabConst('isoBack'),
   grab('usedSince'), grab('rateOver'), grab('dailyUse'),
-  grab('stockLeft'), grab('stockDetail'), grab('trackedStock'), grab('stockSame'), grab('mergeStockRow'),
+  grab('stockLeft'), grab('stockDetail'), grab('trackedStock'), grab('stockSame'), grab('mergeStockRow'), grab('stockStopped'),
+  grabConst('tileId'), grab('quickTiles'),
   grabConst('isLowStock'), grab('lowStock'), grab('stockLabel'),
   grab('series'), grab('vetSummary'),
   grabConst('syncErr'),
@@ -77,7 +78,7 @@ const code = [
 const api = new Function('T', 'esc', 'TYPE_ALIASES',
   'let entries=[],cfg={gap:12,stock:{}},stockWin=14;const saveCfg=()=>{};\n' + code +
   '\nreturn {shouldAutoEnd,haversine,trackKm,usedSince,rateOver,dailyUse,stockLeft,stockDetail,' +
-  'trackedStock,stockSame,mergeStockRow,lowStock,stockLabel,series,vetSummary,syncErr,isoBack,' +
+  'trackedStock,stockSame,mergeStockRow,stockStopped,tileId,quickTiles,lowStock,stockLabel,series,vetSummary,syncErr,isoBack,' +
   'syncPull,syncPush,applyTombs,currentRoutine,routineDone,forget,revive,queueUpd,sheetNote,carerOf,typeKeyFromSheetType,' +
   'extractQty,LOGGABLE,keyOf,cleanType,customKey,nameClash,mergeCustomTypes,adoptSrcType,notifPlan,' +
   'staleNote,ateOf,ateNote,lastMeal,adoptAte,ketoneNudge,urineVals,weightTrend,doseOffer,vetButtons,hypoNote,camBase,camDrinks,' +
@@ -893,6 +894,40 @@ const on = (d, hhmm) => new Date(`${d}T${hhmm || '12:00'}:00`);
   eq(api.doseOffer(), null, 'nor one that answered "keep"');
   api.setState([d9], { gap: 12, stock: {}, insulin: 8, doseSeen: api.keyOf(d6) });
   eq(api.doseOffer(), d9, 'a different change is a new question');
+}
+
+/* ---- stopping a stock item sticks against the sheet's older row ---- */
+{
+  const s = api.stockStopped;
+  ok(!s(undefined, 'synulox', '2026-11-01'), 'nothing stopped: every row pulls');
+  ok(!s({}, 'synulox', '2026-11-01'), 'empty stop list: every row pulls');
+  ok(s({ synulox: '2026-12-03' }, 'synulox', '2026-11-01'), 'an older Stock-tab row of a stopped item is skipped');
+  ok(s({ synulox: '2026-12-03' }, 'synulox', '2026-12-03'), 'a row counting from the stop day itself is skipped');
+  ok(!s({ synulox: '2026-12-03' }, 'synulox', '2026-12-04'), 'a restock after the stop brings it back');
+  ok(!s({ synulox: '2026-12-03' }, 'cerenia', '2026-11-01'), 'stopping one item leaves the others alone');
+  ok(!s({ synulox: '2026-12-03' }, 'synulox', ''), 'a row with no date is not mistaken for a stopped one');
+}
+
+/* ---- quick log tiles: saved choice, defaults, and what drops out ---- */
+{
+  const q = api.quickTiles, id = api.tileId, j = JSON.stringify;
+  const defs = ['insulin', 'food', 'para'];
+  eq(j(q(undefined, defs)), j(defs), 'no saved choice shows the defaults');
+  eq(j(q(['para', 'insulin'], defs)), j(['para', 'insulin']), 'the saved choice sets which tiles show and their order');
+  eq(j(q([], defs)), j([]), 'an empty choice shows no tiles, not the defaults');
+  eq(j(q(['synulox', 'food'], defs)), j(['synulox', 'food']), 'an item outside the defaults can be added');
+  eq(j(q(['syringe', 'food'], defs)), j(['food']), 'a stock-only item never becomes a tile');
+  eq(j(q(['gone_item', 'food'], defs)), j(['food']), 'a deleted item drops out instead of leaving a dead tile');
+  eq(j(q(['food', 'food'], defs)), j(['food']), 'a doubled id shows once');
+  T.c_toilet = { n: 'Toilet', i: '🚻', u: '' };
+  const pairs = [['c_toilet', '💩', 'Poo', '💩'], ['c_toilet', '💦', 'Wee', '💧'], ['food']];
+  eq(id(pairs[0]), 'c_toilet:💩', 'a pair tile id carries its fixed qty');
+  eq(id(['food']), 'food', 'a plain spec id is its key');
+  eq(j(q(['c_toilet:💦', 'food'], pairs)), j([pairs[1], ['food']]), 'a saved pair tile keeps its label and fixed qty');
+  eq(j(q(['c_toilet:🙃'], pairs)), j([]), 'an unknown pair id drops out');
+  T.c_toilet.h = 1;
+  eq(j(q(undefined, pairs)), j([['food']]), 'a hidden item drops out of the defaults too');
+  delete T.c_toilet;
 }
 
 /* ================= constants the app and the Apps Script share =================

@@ -142,6 +142,13 @@ section{margin-top:24px}
 .shead{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px}
 .shead h2{font-size:13px;letter-spacing:.15em;text-transform:uppercase;color:var(--mu);font-family:var(--bdy);font-weight:600}
 .shead button{font-size:13px;color:var(--insulin);font-weight:500}
+.shead .qedit{font-size:11px;color:var(--mu);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+.qrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.qrow .qn{flex:1;min-width:0;font-size:14px}
+.qrow button{font-size:15px;color:var(--mu);padding:4px 9px;border:1px solid var(--line);border-radius:9px}
+.qrow button:disabled{opacity:.3}
+.qrow .qt{font-size:12px;font-weight:600;min-width:62px}
+.qrow .qt.on{color:#191104;background:var(--insulin);border-color:var(--insulin)}
 
 /* quick grid */
 .qgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
@@ -315,7 +322,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <div id="stockWarn"></div>
 
   <section>
-    <div class="shead"><h2>Quick log</h2><button onclick="openLog()">Custom entry</button></div>
+    <div class="shead"><div style="display:flex;align-items:center;gap:10px"><h2>Quick log</h2><button class="qedit" onclick="openQuickEdit()" aria-label="Choose the quick log buttons">✎ Edit</button></div><button onclick="openLog()">Custom entry</button></div>
     <div class="qgrid" id="quick"></div>
   </section>
 
@@ -621,6 +628,27 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   <h3 style="margin-top:18px">What did you see? Tap to log it</h3>
   <div id="hypoBtns" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"></div>
   <button class="btn sec" style="margin-top:14px" onclick="closeSheet()">Close</button>
+</div>
+
+<div class="sheet" id="gramsSheet">
+  <div class="grab"></div>
+  <h2>🍗 Chicken</h2>
+  <div class="fld"><label for="gramsIn">Grams of chicken given</label><input id="gramsIn" type="number" inputmode="numeric" min="1" step="1" enterkeyhint="done" autocomplete="off" placeholder="grams"></div>
+  <div style="display:flex;gap:8px">
+    <button class="btn sec" style="margin:0" onclick="closeSheet()">Cancel</button>
+    <button class="btn" style="margin:0" onclick="gramsOk()">Log it</button>
+  </div>
+</div>
+
+<div class="sheet" id="quickSheet">
+  <div class="grab"></div>
+  <h2>Quick log buttons</h2>
+  <p class="note" style="margin:-6px 0 8px">Turn buttons on or off, and use the arrows to change their order. Changes save as you go.</p>
+  <div id="quickRows"></div>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <button class="btn sec" style="margin:0" onclick="resetQuick()">Reset to default</button>
+    <button class="btn" style="margin:0" onclick="closeSheet()">Done</button>
+  </div>
 </div>
 
 <div class="sheet" id="sumSheet">
@@ -1532,12 +1560,24 @@ function routineDone(which,now=new Date()){
   return cfg[which].map(([ty])=>entries.some(e=>e.type===ty&&ts(e)>=a&&ts(e)<b));
 }
 /* Chicken is weighed out fresh each time, so its qty can't default like a
-   fixed tablet dose — ask, same as the quick-log tile does. Cancel skips it. */
-function chickenQty(defaultQty){
-  const v=prompt('Grams of chicken given?',defaultQty);
-  if(v===null)return null;
-  const n=+v;
-  return n>0?n:defaultQty;
+   fixed tablet dose. Ask in our own sheet, not prompt(): the box starts empty
+   and is focused inside the tap, so the number keyboard comes up with it.
+   Resolves to the grams, or null on Cancel/back/scrim (closeSheet resolves it). */
+let gramsRes=null;
+function chickenQty(){
+  return new Promise(res=>{
+    if(gramsRes)gramsRes(null);
+    gramsRes=res;
+    const i=document.getElementById('gramsIn');i.value='';
+    openSheet('gramsSheet');
+    i.focus();
+  });
+}
+function gramsOk(){
+  const i=document.getElementById('gramsIn'), n=+i.value;
+  if(!(n>0)){toast('Type the grams first');i.focus();return}
+  const r=gramsRes;gramsRes=null;closeSheet();
+  if(r)r(n);
 }
 let armedChk='',armedAt=0,armTimer=0;
 function renderChecks(){
@@ -1557,9 +1597,8 @@ function renderChecks(){
       if(Date.now()-armedAt<350)return;
       armedChk='';clearTimeout(armTimer);
       if(ty==='insulin'&&!insulinGuardOk())return;
-      let qty=q;
-      if(ty==='chicken'||(PET&&ty==='c_chicken')){qty=chickenQty(q);if(qty===null)return}
-      logged(add(ty,qty,''));
+      if(ty==='chicken'||(PET&&ty==='c_chicken')){chickenQty().then(g=>{if(g!==null&&!routineDone(w)[i])logged(add(ty,g,''))});return}
+      logged(add(ty,q,''));
     };
     box.appendChild(b);
   });
@@ -1568,7 +1607,7 @@ function renderChecks(){
   if(left===0){btn.textContent=(w==='am'?'Morning':'Night')+' routine complete ✓';btn.className='runbtn done';btn.onclick=()=>toast('All done for this round')}
   else{btn.textContent=`Log the ${left} left`;btn.className='runbtn';btn.onclick=()=>runRoutine(w)}
 }
-function runRoutine(w){
+async function runRoutine(w){
   const done=routineDone(w);
   // Ask once, before the loop. Declining skips ONLY the insulin line — the
   // food and meds still get logged.
@@ -1583,7 +1622,7 @@ function runRoutine(w){
   for(const [i,[ty,q]] of cfg[w].entries()){if(done[i])continue;
     if(ty==='insulin'&&skipInsulin)continue;
     let qty=q;
-    if(ty==='chicken'||(PET&&ty==='c_chicken')){qty=chickenQty(q);if(qty===null){toast('Cancelled — nothing logged');return}}
+    if(ty==='chicken'||(PET&&ty==='c_chicken')){qty=await chickenQty();if(qty===null){toast('Cancelled — nothing logged');return}}
     batch.push({id:uid(),date,time,type:ty,qty,note:''});
   }
   if(!batch.length){toast(skipInsulin?'Insulin skipped — nothing else left':'Nothing left in that routine');return}
@@ -1914,6 +1953,9 @@ function mergeStockRow(local,sr,since){
   else if(local&&local.perDay>0)rec.perDay=local.perDay;
   return rec;
 }
+/* An item stopped from the Stock tab on this phone (`stockOff`, type -> ISO day stopped) stays stopped against a
+   sheet row counting from that day or earlier; only a newer restock brings it back. */
+function stockStopped(off,t,since){return !!(off&&off[t]&&since&&since<=off[t])}
 /* Two rules, one predicate, so the warning card, the countdown card and the
    list all agree: a fixed amount left where one is set, days of supply otherwise. */
 const isLowStock=x=>x.left<=0||(LOW_LEFT[x.t]!=null?x.left<=LOW_LEFT[x.t]:(x.days!=null&&x.days<=(LOW_DAYS_OVERRIDE[x.t]||LOW_DAYS)));
@@ -2054,7 +2096,13 @@ function renderStock(){
     }
     const del=document.createElement('button');del.textContent='\u2715';del.setAttribute('aria-label','Stop tracking');
     del.style.cssText='color:var(--dim);padding:2px 4px';
-    del.onclick=()=>{if(!confirm(`Stop tracking ${T[t].n}? Its stock figure is forgotten.`))return;delete cfg.stock[t];saveCfg();renderStockAll()};
+    /* Stopping has to reach the sheet, or the next sync pulls the Stock tab's row straight back in (it pulls before
+       it pushes). cfg.stockOff[t] is the day it was stopped: the pull skips any row counting from that day or
+       earlier, and the sync that follows rewrites the Stock tab without it, which also ends the script's emails.
+       A restock entered on another phone after today still comes through. */
+    del.onclick=()=>{if(!confirm(`Stop tracking ${T[t].n}? It leaves the Stock tab and stops warning you. You can track it again any time.`))return;
+      delete cfg.stock[t];cfg.stockOff=cfg.stockOff||{};cfg.stockOff[t]=iso(new Date());saveCfg();renderStockAll();renderStockWarn();pushNotifPlan();
+      if(cfg.syncUrl&&cfg.syncKey)syncNow()};
     side.appendChild(del);
     head.appendChild(lbl);head.appendChild(side);card.appendChild(head);
     const tr=stockTrend(x);
@@ -2069,6 +2117,7 @@ function renderStock(){
     if(!sel.value)return;
     cfg.stock=cfg.stock||{};
     cfg.stock[sel.value]={qty:0,since:iso(new Date())};
+    if(cfg.stockOff)delete cfg.stockOff[sel.value]; // tracked again: the sheet's row counts once more
     saveCfg();renderStockAll();
   };
   box.appendChild(sel);
@@ -2286,17 +2335,60 @@ async function renderSheetPhotos(){
 }
 
 /* ---------------- quick grid ---------------- */
+/* A tile is an item key, or a [key, fixed qty, label, icon] spec (REGGIE_QUICK). Its id is the key, plus the fixed
+   qty for Reggie's pair tiles, which share one key (c_toilet:💩, c_toilet:💦). */
+const tileId=s=>Array.isArray(s)?s[0]+(s[1]?':'+s[1]:''):s;
+/* The Quick log tiles: the saved choice (cfg.quick, tile ids in order, set from the ✎ Edit sheet), else the
+   defaults. A saved id that is a default spec keeps its label and fixed qty; any other id is a plain item key.
+   Gone, hidden and stock-only items drop out, so deleting or hiding an item never leaves a dead tile. */
+function quickTiles(saved,defs){
+  const byId={};defs.forEach(s=>{byId[tileId(s)]=s});
+  const k0=s=>Array.isArray(s)?s[0]:s;
+  return (Array.isArray(saved)?saved:defs.map(tileId)).map(id=>byId[id]||(String(id).includes(':')?null:id))
+    .filter((s,i,a)=>s&&T[k0(s)]&&!T[k0(s)].h&&!T[k0(s)].s&&a.indexOf(s)===i);
+}
+const quickDefs=()=>PET?REGGIE_QUICK:QUICK;
+function renderQuick(){tileGrid(document.getElementById('quick'),quickTiles(cfg.quick,quickDefs()))}
+/* What a tile shows. Reggie's tiles drop the emoji his sheet names carry (the icon shows it) and call c_work a van trip. */
+function tileLook(kk){
+  const[k,fq,lbl,ic]=Array.isArray(kk)?kk:[kk];
+  return{k,fq,t:Object.assign({},T[k],PET?{n:k==='c_work'?'Van trip':plainName(T[k])}:{},lbl?{n:lbl}:{},ic?{i:ic}:{})};
+}
+/* The ✎ Edit sheet: the tiles on show, in order, then every other item that could be one. */
+function openQuickEdit(){renderQuickEdit();openSheet('quickSheet')}
+function renderQuickEdit(){
+  const defs=quickDefs(), on=quickTiles(cfg.quick,defs), onIds=on.map(tileId), box=document.getElementById('quickRows');
+  const k0=s=>Array.isArray(s)?s[0]:s;
+  const off=quickTiles(defs.map(tileId).concat(LOGGABLE().filter(k=>!defs.some(s=>k0(s)===k))),defs).filter(s=>!onIds.includes(tileId(s)));
+  const set=ids=>{cfg.quick=ids;saveCfg();renderQuick();renderQuickEdit()};
+  box.innerHTML='';
+  on.concat(off).forEach((s,n)=>{
+    const{t}=tileLook(s), isOn=n<on.length, row=document.createElement('div');row.className='qrow';
+    const btn=(txt,lbl,fn,dis)=>{const b=document.createElement('button');b.textContent=txt;b.setAttribute('aria-label',lbl);b.disabled=!!dis;b.onclick=fn;return b};
+    const nm=document.createElement('span');nm.className='qn';nm.textContent=`${t.i} ${t.n}`;
+    const tg=btn(isOn?'Shown':'Hidden',`${isOn?'Hide':'Show'} ${t.n}`,()=>set(isOn?onIds.filter(x=>x!==tileId(s)):onIds.concat(tileId(s))));
+    tg.className='qt'+(isOn?' on':'');
+    row.appendChild(nm);
+    if(isOn){
+      const mv=d=>()=>{const a=onIds.slice();[a[n],a[n+d]]=[a[n+d],a[n]];set(a)};
+      row.appendChild(btn('\u2191',`Move ${t.n} up`,mv(-1),n===0));
+      row.appendChild(btn('\u2193',`Move ${t.n} down`,mv(1),n===on.length-1));
+    }
+    row.appendChild(tg);
+    box.appendChild(row);
+  });
+}
+function resetQuick(){delete cfg.quick;saveCfg();renderQuick();renderQuickEdit();toast('Quick log buttons reset')}
 function tileGrid(el,keys){
   el.innerHTML='';
   if(PET)keys=keys.flatMap(k=>REGGIE_PAIRS[k]||[k]); // Reggie's toilet and accident are one item each, two taps
   keys.forEach(kk=>{
-    // a key, or a [key, fixed qty, label, icon] spec (REGGIE_QUICK); Reggie's tiles drop the emoji his sheet names carry (the icon shows it) and call c_work a van trip
-    const[k,fq,lbl,ic]=Array.isArray(kk)?kk:[kk],t=Object.assign({},T[k],PET?{n:k==='c_work'?'Van trip':plainName(T[k])}:{},lbl?{n:lbl}:{},ic?{i:ic}:{}),b=document.createElement('button');b.className='q';
+    const{k,fq,t}=tileLook(kk),b=document.createElement('button');b.className='q';
     b.style.setProperty('--c',cvar(t.c));
     b.innerHTML=`<span class="ic">${t.i}</span><span class="nm">${t.n}</span>`;
     b.onclick=()=>{
       if(fq){logged(add(k,fq,''));return}
-      if(PET&&k==='c_chicken'){const q=chickenQty(30);if(q!==null)logged(add(k,q,''));return}
+      if(k==='chicken'||(PET&&k==='c_chicken')){chickenQty().then(q=>{if(q!==null)logged(add(k,q,''))});return}
       if(k==='walk'||(PET&&k==='c_work')){startWalk(k==='walk'?'walk':'van');return}
       if(k==='vet'){if(vetState){toast('Vet visit already in progress')}else{startVet()}return}
       if(k==='urine'){openUrineSheet();return}
@@ -2305,7 +2397,7 @@ function tileGrid(el,keys){
       // A reading has no sensible default: logging 14 would be a fake one. Cancel logs nothing.
       if(k==='glucose'){const v=prompt('Glucose reading (mmol/L)?');if(v===null)return;
         if(!(+v>0)){toast('Enter a reading in mmol/L');return}logged(add(k,+v,''));return}
-      if(t.d===''||['note','weight','chicken','dose'].includes(k)){openLog(null,k)}
+      if(t.d===''||['note','weight','dose'].includes(k)){openLog(null,k)}
       else logged(add(k,k==='insulin'?cfg.insulin:t.d,''));
     };
     b.oncontextmenu=ev=>{ev.preventDefault();openLog(null,k)};
@@ -2650,7 +2742,7 @@ async function syncOnce(){
     // result back up so every device converges on it.
     (listData.stock||[]).forEach(sr=>{
       const t=Object.keys(T).find(k=>T[k].n===sr.name);
-      if(!t)return;
+      if(!t||stockStopped(cfg.stockOff,t,isoFromDmy(sr.since)))return;
       cfg.stock=cfg.stock||{};
       cfg.stock[t]=mergeStockRow(cfg.stock[t],sr,isoFromDmy(sr.since));
     });
@@ -2784,6 +2876,9 @@ function closeSheet(){
   document.getElementById('urineSheet').classList.remove('on');
   document.getElementById('hypoSheet').classList.remove('on');
   document.getElementById('sumSheet').classList.remove('on');
+  document.getElementById('gramsSheet').classList.remove('on');document.getElementById('gramsIn').blur();
+  if(gramsRes){const r=gramsRes;gramsRes=null;r(null)}
+  document.getElementById('quickSheet').classList.remove('on');
   document.getElementById('featuresSheet').classList.remove('on');
   document.getElementById('typeSheet').classList.remove('on');
   document.getElementById('mapSheet').classList.remove('on');clearInterval(mapPoll);mapPoll=null;mapGen++;
@@ -3140,7 +3235,7 @@ function tick(){
   }else document.getElementById('btnPet').title='Switch to Reggie';
   if(!cfg.theme){cfg.theme=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';saveCfg();}
   applyTheme();renderWakeBtn();if(cfg.wakeOn)acquireWake();
-  tileGrid(document.getElementById('quick'),PET?REGGIE_QUICK.filter(s=>T[s[0]]&&!T[s[0]].h):QUICK);
+  renderQuick();
   renderAllTypes();
   renderAll();renderCam();renderWalkBar();renderVetBar();takeNative();if(walkState)armWalkAutoEnd();
   if(vetState){openVetSheet();toast('Vet visit resumed');}
