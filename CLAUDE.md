@@ -307,6 +307,16 @@ the TWA are unchanged. Contract: `version`, `setPlan(json)`, `notify(id,title,bo
   button sends it (Hearth app 0.1.3+, package visibility via `<queries>`). Not run again on an activity
   recreated from saved state. Page globals it relies on: `zuseReady`, `PET`, `walkState`, `startWalk`,
   `kindName`, `toast`; keep them top-level.
+- Night walk (APK 3.6+, Zuse only, Setup "Start the night walk by itself", `cfg.eveWalk`, default on): when the
+  night round is logged on THIS phone (`runRoutine('pm')`, or `add()` of a `cfg.pm` item that completes the round),
+  `maybeArmEve` calls `NAT.armEveWalk({lat,lon,leave:EVE_LEAVE_M,until:+EVE_WAIT_MS,walk:{...}})` once per night
+  (`cfg.eveArmed` = the pm window start) and only in the pm window. `WalkService` then runs in wait mode (same
+  location foreground service, started from the visible page, notification with "Not tonight", fixes every 15 s);
+  a fix with accuracy <= 35 m that is more than 40 m past the pin turns it into a normal walk started on the
+  minute, with `auto:true` (adds a "Not a walk" button; `begin` keeps `auto` across app-open re-arms). It queues
+  `{t:'walkstart'}` (page adopts it as `walkState`) and, on Not a walk, `{t:'walkcancel'}` (page drops it). The
+  wait ends at `until`, on Not tonight, on a hand-started walk (`begin` clears EVE) or on `stopWalk`. Not sticky:
+  if Android kills the process while waiting, the wait is gone. Rows logged in Hearth or on another phone don't arm it.
 - Widget: `QuickWidget` (Wee Wee / Poop) queues `{t,at}` through `QuickLog` into
   the same native queue as walks; `takeNative` logs it with the tap time and syncs.
   The tap also schedules a one-off `SyncJob`, which waits for `window.zuseReady`

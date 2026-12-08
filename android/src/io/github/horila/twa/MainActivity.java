@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     GeolocationPermissions.Callback geoCb;
     String geoOrigin;
     String walkJson;
+    boolean walkIsEve; // walkJson waiting on the location prompt is a night-walk arm, not a walk
     PermissionRequest micReq; // the pet cam page's talk button, waiting on the runtime prompt
 
     @Override protected void onCreate(Bundle saved) {
@@ -244,7 +245,7 @@ public class MainActivity extends Activity {
         }
         if (req == REQ_WALK && walkJson != null) {
             for (int r : res) if (r == PackageManager.PERMISSION_GRANTED) {
-                try { WalkService.begin(this, walkJson); } catch (Exception ignored) { }
+                try { if (walkIsEve) WalkService.arm(this, walkJson); else WalkService.begin(this, walkJson); } catch (Exception ignored) { }
                 break;
             }
             walkJson = null;
@@ -271,7 +272,7 @@ public class MainActivity extends Activity {
                     try { WalkService.begin(MainActivity.this, json); } catch (Exception ignored) { }
                     return;
                 }
-                walkJson = json;
+                walkJson = json; walkIsEve = false;
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_WALK);
             });
         }
@@ -285,6 +286,23 @@ public class MainActivity extends Activity {
 
         /** Around each sync the page runs, so closing the app mid-sync doesn't cut it off. */
         @JavascriptInterface public void syncing(boolean on) { if (ok()) SyncKeep.set(MainActivity.this, on); }
+
+        /** Night walk: wait in WalkService until the phone leaves home, then start Zuse's walk (see WalkService.arm). */
+        @JavascriptInterface public void armEveWalk(String json) {
+            if (!ok()) return;
+            runOnUiThread(() -> {
+                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    try { WalkService.arm(MainActivity.this, json); } catch (Exception ignored) { }
+                    return;
+                }
+                walkJson = json; walkIsEve = true;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_WALK);
+            });
+        }
+
+        @JavascriptInterface public void cancelEveWalk() {
+            if (ok()) try { WalkService.disarm(MainActivity.this); } catch (Exception ignored) { }
+        }
 
         @JavascriptInterface public void stopWalk() {
             if (ok()) try { WalkService.cancel(MainActivity.this); } catch (Exception ignored) { }

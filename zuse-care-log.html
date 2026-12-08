@@ -471,6 +471,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
       <p class="note" id="homeStatus" style="margin-bottom:10px">Not set.</p>
       <button class="btn sec" onclick="setHomeLocation()">Set home location (here)</button>
       <p class="note" style="margin-top:10px">A walk auto-ends once you are back within 2m of this pin, but only after the first 5 minutes have passed. GPS cannot resolve 2m on its own, so a reading counts when its error circle reaches the pin; readings worse than &plusmn;20m are ignored and only show the old nudge instead.</p>
+      <div class="fld" id="eveRow" style="display:none;margin:12px 0 0"><label class="note" style="display:flex;gap:9px;align-items:center"><input type="checkbox" id="sEveWalk" style="width:auto" onchange="setEveWalk(this.checked)"> Start the night walk by itself</label><p class="note" style="margin-top:6px">After the night routine is logged on this phone, Zuse's walk starts when you leave home (within 3 hours), records the route and ends at home as usual. A notification shows while it waits: tap Not tonight to stop it, or Not a walk if it started by mistake. Needs the home pin and Precise location.</p></div>
       <div class="fld" id="trackRow" style="display:none;margin:12px 0 0"><label>Walk route — record a point every how many seconds</label><input id="sTrackEvery" type="number" inputmode="numeric" min="0" step="1" onchange="setTrackEvery(this.value)"><p class="note" style="margin-top:6px">Each walk is drawn on a satellite map: live from the 🗺 button while walking, and on the walk's entry afterwards. 0 turns it off. Fewer points save battery. Needs Precise location allowed for the app. Routes stay on this phone and in the JSON backup; they don't go to the sheet, and, like photos, a route is lost on this phone if another phone changes that walk's date or time.</p></div>
     </div>
   </section>
@@ -1111,8 +1112,22 @@ function add(type,qty,note,when,extra){
   // The missed-shot checker and the other phone's double-dose guard both read
   // the sheet, so a shot goes there now rather than at the next manual sync.
   if(type==='insulin'&&cfg.syncUrl&&cfg.syncKey)syncNow();
+  if(cfg.pm.some(([t])=>t===type))maybeArmEve(false); // a night-round item, not a walk or a wee
   return e;
 }
+/* Night walk (Android app 3.6+, Zuse only): once the night round is logged on THIS phone, WalkService waits
+   (up to EVE_WAIT_MS) and starts Zuse's walk by itself when the phone is EVE_LEAVE_M past the home pin.
+   force: the night-routine button ran, even if an item was skipped. Once per night (cfg.eveArmed). */
+function maybeArmEve(force){
+  if(PET||!NAT||!NAT.armEveWalk||cfg.eveWalk===false||walkState||cfg.homeLat==null)return;
+  if(currentRoutine()!=='pm'||!(force||(cfg.pm.length&&routineDone('pm').every(Boolean))))return;
+  const night=+routineWin('pm')[0];if(cfg.eveArmed===night)return;
+  cfg.eveArmed=night;saveCfg();
+  const walk={lat:cfg.homeLat,lon:cfg.homeLon,radius:HOME_RADIUS,grace:WALK_GRACE_MS,acc:MAX_FIX_ACC,every:NAT.walkTrack?(cfg.trackEvery??10):0,pet:'',kind:'walk'};
+  try{NAT.armEveWalk(JSON.stringify({lat:cfg.homeLat,lon:cfg.homeLon,leave:EVE_LEAVE_M,until:Date.now()+EVE_WAIT_MS,walk}))}catch(e){return}
+  setTimeout(()=>toast("Zuse's walk will start by itself when you leave home"),2500);
+}
+function setEveWalk(on){cfg.eveWalk=!!on;saveCfg();if(!on&&NAT&&NAT.cancelEveWalk)try{NAT.cancelEveWalk()}catch(e){}}
 /* A one-tap log: say so, with five seconds to take a mis-tap back. */
 function logged(e){
   toast(`${T[e.type].n} logged`,()=>{
@@ -1180,6 +1195,7 @@ function lastOf(type){
 
 /* ---------------- walk stopwatch ---------------- */
 const HOME_RADIUS=2, WALK_GRACE_MS=3e5, MAX_FIX_ACC=20;
+const EVE_WAIT_MS=3*36e5, EVE_LEAVE_M=40;
 let walkState=null, walkWatchId=null, walkHinted=false;
 /* A walk and a van trip are one stopwatch: walkState.kind is 'walk' or 'van' (Reggie only).
    Only one runs at a time across both dogs, because the native service is single. */
@@ -1282,6 +1298,14 @@ function takeNative(qs){
   let q=[];try{q=JSON.parse(qs||'[]')}catch(e){}
   let n=0;
   q.forEach(x=>{
+    if(x.t==='walkstart'){ // the night walk began while the page wasn't looking: adopt it so its end can log it
+      if(walkState||!x.start)return;
+      const d=new Date(x.start);walkState={date:iso(d),time:hm(d),kind:'walk'};Store.set('zuse_walk',JSON.stringify(walkState));renderWalkBar();n++;return;
+    }
+    if(x.t==='walkcancel'){ // "Not a walk" on the notification
+      if(walkState&&Math.abs(new Date(`${walkState.date}T${walkState.time}:00`)-x.start)<=6e4){walkState=null;Store.set('zuse_walk','');renderWalkBar()}
+      return;
+    }
     if(x.t==='walk'){
       if(!walkState)return;
       // the same walk only: one ended and restarted in the app meanwhile is a different one
@@ -1637,6 +1661,7 @@ async function runRoutine(w){
   // Same reasoning as a single insulin entry: get it on the sheet right away
   // rather than waiting for the next manual sync.
   if(cfg.syncUrl&&cfg.syncKey)syncNow();
+  if(w==='pm')maybeArmEve(true);
 }
 
 /* ---------------- today ---------------- */
@@ -3249,6 +3274,7 @@ function tick(){
   if(NAT){
     document.getElementById('installSec').style.display='none';
     if(NAT.setSyncEvery&&!PET){document.getElementById('bgSyncRow').style.display='block';setBgSync(cfg.bgSync??30)}
+    if(NAT.armEveWalk&&!PET){document.getElementById('eveRow').style.display='block';document.getElementById('sEveWalk').checked=cfg.eveWalk!==false}
     if(NAT.walkTrack){document.getElementById('trackRow').style.display='block';document.getElementById('sTrackEvery').value=cfg.trackEvery??10}
     // ask once, on the first open inside the app; Setup has the button after that
     try{if(!cfg.notifAsked&&NAT.notifPermission()==='default'){cfg.notifAsked=1;saveCfg();NAT.requestNotifPermission()}}catch(e){}

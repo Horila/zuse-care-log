@@ -34,29 +34,53 @@ import java.util.Date;
  * location foreground service keep its while-in-use location in the background.
  */
 public class WalkService extends Service implements LocationListener {
-    static final String CHANNEL = "walk", WALK = "walk", QUEUE = "queue", TRACK = "track";
+    static final String CHANNEL = "walk", WALK = "walk", QUEUE = "queue", TRACK = "track", EVE = "eve";
     /** Route points worse than this are dropped: network fixes would zigzag the line. */
     static final float TRACK_ACC = 35;
-    static final String END = "io.github.horila.twa.END_WALK";
+    static final String END = "io.github.horila.twa.END_WALK", NOT_TONIGHT = "io.github.horila.twa.NOT_TONIGHT",
+            NOT_WALK = "io.github.horila.twa.NOT_A_WALK";
+    /** Night walk: a fix must be this good to count as having left home. */
+    static final float LEAVE_ACC = 35;
     static final int ONGOING = 4201, DONE = 4202;
 
-    long start, grace, every, lastPt;
-    double lat, lon, radius, maxAcc;
-    boolean home, ending;
+    long start, grace, every, lastPt, until;
+    double lat, lon, radius, maxAcc, leave;
+    boolean home, ending, waiting, auto;
+    JSONObject eveWalk;
+    final Handler timer = new Handler(Looper.getMainLooper());
     String what = "walk", who = "Zuse's walk"; // kind and "Reggie's van trip" for the notifications
 
     /** json {start, lat, lon, radius, grace, acc, every, pet, kind}; lat is null when no home pin is set,
      *  every is seconds between route points (0 or missing = no route), pet is '' (Zuse) or 'reggie',
      *  kind is 'walk' or 'van'. */
     static void begin(Context ctx, String json) {
-        Reminders.prefs(ctx).edit().putString(WALK, json).commit();
+        // an app open re-arms the same walk: keep "auto" (the Not a walk button) for a walk the night wait started
+        try {
+            JSONObject old = new JSONObject(Reminders.prefs(ctx).getString(WALK, "")), nw = new JSONObject(json);
+            if (old.optBoolean("auto") && old.optLong("start") == nw.optLong("start")) json = nw.put("auto", true).toString();
+        } catch (Exception ignored) { }
+        Reminders.prefs(ctx).edit().putString(WALK, json).remove(EVE).commit(); // a walk started by hand replaces the night-walk wait
         Intent i = new Intent(ctx, WalkService.class);
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);
     }
 
     static synchronized void cancel(Context ctx) { // same lock as addPoint, or a fix landing mid-cancel writes the old route back
-        Reminders.prefs(ctx).edit().remove(WALK).remove(TRACK).commit();
+        Reminders.prefs(ctx).edit().remove(WALK).remove(TRACK).remove(EVE).commit();
         ctx.stopService(new Intent(ctx, WalkService.class));
+    }
+
+    /** Night walk: json {lat, lon, leave, until, walk:{...begin's json without start}}. Waits (from the visible page, so the
+     *  location service may keep running) until the phone is `leave` m past the home pin, then starts the walk itself. */
+    static void arm(Context ctx, String json) {
+        Reminders.prefs(ctx).edit().putString(EVE, json).commit();
+        Intent i = new Intent(ctx, WalkService.class);
+        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);
+    }
+
+    /** Stop waiting for the night walk; a walk already running carries on. */
+    static void disarm(Context ctx) {
+        Reminders.prefs(ctx).edit().remove(EVE).commit();
+        if (!Reminders.prefs(ctx).contains(WALK)) ctx.stopService(new Intent(ctx, WalkService.class));
     }
 
     /** Zuse's entries (the old page and the old bridge call this). */
@@ -112,13 +136,99 @@ public class WalkService extends Service implements LocationListener {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if (intent != null && END.equals(intent.getAction())) { finish(System.currentTimeMillis()); return START_NOT_STICKY; }
+        String act = intent == null ? null : intent.getAction();
+        if (END.equals(act)) { finish(System.currentTimeMillis()); return START_NOT_STICKY; }
+        if (NOT_TONIGHT.equals(act)) { stopWaiting(); return START_NOT_STICKY; }
+        if (NOT_WALK.equals(act)) { discard(); return START_NOT_STICKY; }
         JSONObject w;
         try { w = new JSONObject(Reminders.prefs(this).getString(WALK, "")); }
-        catch (Exception e) { // cancelled before it got here; still owes Android a startForeground
+        catch (Exception e) {
+            if (startWaiting()) return START_NOT_STICKY;
+            // cancelled before it got here; still owes Android a startForeground
             try { startForeground(ONGOING, builder(this).setContentTitle("🦮 Walk ended").build()); } catch (Exception ignored) { }
             stopSelf(); return START_NOT_STICKY;
         }
+        return startWalking(w);
+    }
+
+    /** Night-walk wait mode, from prefs EVE; false when there is nothing (valid) to wait for. */
+    boolean startWaiting() {
+        JSONObject e;
+        try { e = new JSONObject(Reminders.prefs(this).getString(EVE, "")); } catch (Exception x) { return false; }
+        until = e.optLong("until", 0);
+        lat = e.optDouble("lat", Double.NaN); lon = e.optDouble("lon", Double.NaN);
+        leave = e.optDouble("leave", 40);
+        eveWalk = e.optJSONObject("walk");
+        boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!fine || eveWalk == null || Double.isNaN(lat) || Double.isNaN(lon) || until <= System.currentTimeMillis()) {
+            Reminders.prefs(this).edit().remove(EVE).commit();
+            return false;
+        }
+        waiting = true; ending = false;
+        try {
+            PendingIntent no = PendingIntent.getService(this, 2, new Intent(this, WalkService.class).setAction(NOT_TONIGHT),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            @SuppressWarnings("deprecation")
+            Notification.Action a = new Notification.Action.Builder(0, "Not tonight", no).build();
+            Notification n = builder(this).setContentTitle("🌙 Zuse's night walk")
+                    .setContentText("Starts by itself when you leave home, until "
+                            + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(until)))
+                    .setOngoing(true).addAction(a).build();
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ONGOING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            else startForeground(ONGOING, n);
+        } catch (Exception x) { waiting = false; stopSelf(); return true; } // started from the background: nothing we can do
+        LocationManager lm = getSystemService(LocationManager.class);
+        lm.removeUpdates(this);
+        for (String p : lm.getProviders(true)) {
+            if (LocationManager.PASSIVE_PROVIDER.equals(p)) continue;
+            try { lm.requestLocationUpdates(p, 15_000, 0, this, Looper.getMainLooper()); } catch (Exception ignored) { }
+        }
+        timer.removeCallbacksAndMessages(null);
+        timer.postDelayed(this::stopWaiting, until - System.currentTimeMillis());
+        return true;
+    }
+
+    void stopWaiting() {
+        waiting = false;
+        timer.removeCallbacksAndMessages(null);
+        Reminders.prefs(this).edit().remove(EVE).commit();
+        if (Reminders.prefs(this).contains(WALK)) return; // a walk is running in this service: leave it be
+        getSystemService(LocationManager.class).removeUpdates(this);
+        stopForeground(true);
+        stopSelf();
+    }
+
+    /** Left home while waiting: this becomes Zuse's walk, started on the minute (the page keeps times to the minute). */
+    void leftHome() {
+        waiting = false;
+        timer.removeCallbacksAndMessages(null);
+        long now = System.currentTimeMillis(), st = now - now % 60_000;
+        try {
+            JSONObject w = new JSONObject(eveWalk.toString()).put("start", st).put("auto", true);
+            Reminders.prefs(this).edit().putString(WALK, w.toString()).remove(EVE).commit();
+            enqueue(this, new JSONObject().put("t", "walkstart").put("start", st).put("pet", w.optString("pet", "")).put("kind", "walk"));
+            MainActivity.poke();
+            startWalking(w);
+        } catch (Exception e) { stopWaiting(); }
+    }
+
+    /** "Not a walk" on a walk the night wait started: drop it, tell the page, log nothing. */
+    synchronized void discard() {
+        getSystemService(LocationManager.class).removeUpdates(this);
+        try {
+            JSONObject w = new JSONObject(Reminders.prefs(this).getString(WALK, ""));
+            enqueue(this, new JSONObject().put("t", "walkcancel").put("start", w.optLong("start")).put("pet", w.optString("pet", "")));
+        } catch (Exception ignored) { }
+        Reminders.prefs(this).edit().remove(WALK).remove(TRACK).commit();
+        ending = true;
+        MainActivity.poke();
+        stopForeground(true);
+        stopSelf();
+    }
+
+    int startWalking(JSONObject w) {
+        waiting = false;
+        auto = w.optBoolean("auto", false);
         start = w.optLong("start", System.currentTimeMillis());
         grace = w.optLong("grace", 300_000);
         radius = w.optDouble("radius", 2);
@@ -158,6 +268,13 @@ public class WalkService extends Service implements LocationListener {
 
     @Override public void onLocationChanged(Location l) {
         if (ending || !l.hasAccuracy()) return;
+        if (waiting) {
+            if (System.currentTimeMillis() > until) { stopWaiting(); return; }
+            float[] d = new float[1];
+            Location.distanceBetween(l.getLatitude(), l.getLongitude(), lat, lon, d);
+            if (l.getAccuracy() <= LEAVE_ACC && d[0] - l.getAccuracy() > leave) leftHome();
+            return;
+        }
         long now = System.currentTimeMillis(), mono = SystemClock.elapsedRealtime(); // mono: a clock change mid-walk can't stall the route
         // 500ms slack so fixes arriving a hair early at the same interval aren't skipped every other time.
         if (every > 0 && l.getAccuracy() <= TRACK_ACC && (lastPt == 0 || mono - lastPt >= every - 500)) {
@@ -193,7 +310,7 @@ public class WalkService extends Service implements LocationListener {
             if (wj.has("kind")) e.put("kind", wj.optString("kind"));
             enqueue(this, e);
         } catch (Exception ignored) { }
-        Reminders.prefs(this).edit().remove(WALK).remove(TRACK).commit();
+        Reminders.prefs(this).edit().remove(WALK).remove(TRACK).remove(EVE).commit();
         stopForeground(true);
         long mins = Math.max(1, Math.round((end - start) / 60000.0));
         try {
@@ -208,6 +325,7 @@ public class WalkService extends Service implements LocationListener {
     }
 
     @Override public void onDestroy() {
+        timer.removeCallbacksAndMessages(null);
         getSystemService(LocationManager.class).removeUpdates(this);
         super.onDestroy();
     }
@@ -217,9 +335,17 @@ public class WalkService extends Service implements LocationListener {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         @SuppressWarnings("deprecation")
         Notification.Action a = new Notification.Action.Builder(0, "End " + what, end).build();
-        return builder(this).setContentTitle("🦮 " + who).setContentText(text)
+        Notification.Builder b = builder(this).setContentTitle("🦮 " + who + (auto ? " (started when you left home)" : "")).setContentText(text)
                 .setWhen(start).setUsesChronometer(true).setShowWhen(true)
-                .setOngoing(true).addAction(a).build();
+                .setOngoing(true).addAction(a);
+        if (auto) {
+            PendingIntent no = PendingIntent.getService(this, 3, new Intent(this, WalkService.class).setAction(NOT_WALK),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            @SuppressWarnings("deprecation")
+            Notification.Action x = new Notification.Action.Builder(0, "Not a walk", no).build();
+            b.addAction(x);
+        }
+        return b.build();
     }
 
     /** The quiet channel: walk in progress, walk logged, sync finishing. */
