@@ -301,6 +301,12 @@ the TWA are unchanged. Contract: `version`, `setPlan(json)`, `notify(id,title,bo
   so other phones don't see them. The map (`openMap`/`drawRoute`) injects Leaflet 1.9.4
   from unpkg with SRI on first open and uses Esri satellite + label tiles; `sw.js`
   skips cross-origin requests, so none of it is cached and it needs a connection.
+- Walk link (APK 3.6+): `zusecare://walk?pet=zuse|reggie` (VIEW, BROWSABLE) opens that dog's page and,
+  once `window.zuseReady` and `PET` match, runs the page's own `startWalk('walk')` (or toasts "Walk already
+  running"), polling every 500 ms for up to ~45 s (`walkLink`/`walkWhenReady` in `MainActivity`). Hearth's Walk
+  button sends it (Hearth app 0.1.3+, package visibility via `<queries>`). Not run again on an activity
+  recreated from saved state. Page globals it relies on: `zuseReady`, `PET`, `walkState`, `startWalk`,
+  `kindName`, `toast`; keep them top-level.
 - Widget: `QuickWidget` (Wee Wee / Poop) queues `{t,at}` through `QuickLog` into
   the same native queue as walks; `takeNative` logs it with the tap time and syncs.
   The tap also schedules a one-off `SyncJob`, which waits for `window.zuseReady`

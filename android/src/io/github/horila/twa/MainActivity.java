@@ -63,6 +63,33 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         if (saved == null || web.restoreState(saved) == null) web.loadUrl(START);
         live = this;
+        if (saved == null) walkLink(getIntent()); // a recreated activity gets its old intent again: don't restart a walk
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); walkLink(i); }
+
+    /** zusecare://walk?pet=zuse|reggie (Hearth's Walk button): open that dog's page and start a walk there,
+     *  exactly as its Walk button does, so the route, the auto-end at home and the sheet row all follow. */
+    void walkLink(Intent i) {
+        Uri d = i == null ? null : i.getData();
+        if (d == null || !"zusecare".equals(d.getScheme()) || !"walk".equals(d.getHost())) return;
+        String pet = "reggie".equals(d.getQueryParameter("pet")) ? "reggie" : "";
+        String url = pet.isEmpty() ? START : START + "?pet=reggie";
+        // pageUrl is still empty on a cold start, while onCreate's START (Zuse's page) loads
+        boolean here = pageUrl.isEmpty() ? pet.isEmpty() : inApp(pageUrl) && pageUrl.contains("pet=reggie") == !pet.isEmpty();
+        if (!here) web.loadUrl(url);
+        walkWhenReady(pet, 0);
+    }
+
+    /** Waits for the page's load() (window.zuseReady) and the right dog, then starts the walk; gives up after ~45 s. */
+    void walkWhenReady(String pet, int tries) {
+        String js = "(function(){if(!window.zuseReady||typeof startWalk!=='function')return 'wait';"
+                + "if(PET!=='" + pet + "')return 'wait';"
+                + "if(walkState){toast(kindName()+' already running');return 'busy'}"
+                + "startWalk('walk');return 'ok'})()";
+        web.evaluateJavascript(js, r -> {
+            if ("\"wait\"".equals(r) && tries < 90) web.postDelayed(() -> walkWhenReady(pet, tries + 1), 500);
+        });
     }
 
     /** Keep the last crash's stack trace and show it on the next open, since a phone has no other way to report it. */
@@ -230,7 +257,7 @@ public class MainActivity extends Activity {
     class Bridge {
         boolean ok() { return inApp(pageUrl); }
 
-        @JavascriptInterface public String version() { return "3.4"; }
+        @JavascriptInterface public String version() { return "3.6"; }
 
         /** The walk in progress's route so far, as [[lat,lon,ms],...]. Read it before stopWalk, which clears it. */
         @JavascriptInterface public String walkTrack() { return ok() ? WalkService.track(MainActivity.this) : "[]"; }
