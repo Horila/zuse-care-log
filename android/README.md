@@ -10,7 +10,17 @@ home-screen Wee Wee / Poop widget for Zuse and Reggie (two rows); taps queue nat
 and syncs them.
 Package `io.github.horila.twa`, so it installs over the old PWABuilder app.
 
-## Build
+## Build and install from h (the home server) — the normal way since 2026-12-08
+
+    bash android/build.sh            # builds AND signs: android/out/zuse-care-log.apk
+    android/install.sh               # puts it on the S22/S24 over Wireless debugging (see the script's header)
+
+On h the script uses the data-drive SDK/JDK and sources `/mnt/storage/secrets/zuse-care-log/signing.env`
+(keystore `zuse-release.keystore`, alias `my-key-alias`, password files `ks.pass` / `key.pass`, all mode 600,
+copied from the laptop's PWABuilder "Zuse - Google Play package"; cert SHA-256 `7F:3F:6C:A8:...:6B:EA:4C`).
+Backup: `/mnt/storage/backups/zuse-care-log/`. Never commit or print them. The laptop is no longer needed.
+
+## Build on Windows (old way)
 
 From Git Bash, anywhere:
 

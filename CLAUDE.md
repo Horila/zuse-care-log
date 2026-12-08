@@ -9,6 +9,12 @@ sync to a Google Sheet backed by an Apps Script web app. No build step, no
 `package.json`, no dependencies — `zuse-care-log.html` is one self-contained file,
 and the tests use only Node's stdlib `assert`.
 
+## Where it lives (2026-12-08)
+
+The working copy is on h: `/mnt/storage/repos/zuse-care-log` (GitHub `Horila/zuse-care-log`). Build, sign and
+install the Android app from h (`android/README.md`); the signing key is in `/mnt/storage/secrets/zuse-care-log/`.
+Nothing needs the laptop any more. Never put secrets in this repo: it is public via GitHub Pages.
+
 ## Commands
 
 ```
