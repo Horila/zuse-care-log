@@ -462,6 +462,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
     <div class="shead"><h2>Pet camera</h2></div>
     <div class="card">
       <div class="fld" style="margin-bottom:0"><label>Camera address (https)</label><input id="sCam" type="url" inputmode="url" placeholder="https://…/neon"></div>
+      <div class="fld" style="margin:12px 0 0"><label>Hearth address (https), for the lights while you walk</label><input id="sHearth" type="url" inputmode="url" placeholder="Empty: same server as the camera"></div>
       <p class="note" style="margin-top:8px">The Pet cam card on Today shows the home cameras and today's bowl visits. It only loads on a phone connected to the home network. Blank hides the card. Stays on this phone, shared by both dogs.</p>
     </div>
   </section>
@@ -1222,6 +1223,7 @@ function startWalk(kind){
   Store.set('zuse_walk',JSON.stringify(walkState));
   renderWalkBar();
   armWalkAutoEnd();
+  tellHearth();
   toast(`${kindName()} started`);
 }
 function endWalk(end,track,kind){
@@ -1245,6 +1247,7 @@ function endWalk(end,track,kind){
   }
   add(ty,mins,'',start,extra);
   renderWalkBar();
+  tellHearth(true);
   toast(`${nm} logged: ${mins} min`);
 }
 // A GPS fix cannot resolve HOME_RADIUS on its own, so the effective perimeter is
@@ -1300,10 +1303,10 @@ function takeNative(qs){
   q.forEach(x=>{
     if(x.t==='walkstart'){ // the night walk began while the page wasn't looking: adopt it so its end can log it
       if(walkState||!x.start)return;
-      const d=new Date(x.start);walkState={date:iso(d),time:hm(d),kind:'walk'};Store.set('zuse_walk',JSON.stringify(walkState));renderWalkBar();n++;return;
+      const d=new Date(x.start);walkState={date:iso(d),time:hm(d),kind:'walk'};Store.set('zuse_walk',JSON.stringify(walkState));renderWalkBar();tellHearth();n++;return;
     }
     if(x.t==='walkcancel'){ // "Not a walk" on the notification
-      if(walkState&&Math.abs(new Date(`${walkState.date}T${walkState.time}:00`)-x.start)<=6e4){walkState=null;Store.set('zuse_walk','');renderWalkBar()}
+      if(walkState&&Math.abs(new Date(`${walkState.date}T${walkState.time}:00`)-x.start)<=6e4){walkState=null;Store.set('zuse_walk','');renderWalkBar();tellHearth(true)}
       return;
     }
     if(x.t==='walk'){
@@ -2558,6 +2561,7 @@ function renderSettings(){
   document.getElementById('sGap').value=cfg.gap;
   document.getElementById('sCarer').value=cfg.carer||'';
   try{document.getElementById('sCam').value=localStorage.getItem('zuse_petcam')||''}catch(e){}
+  try{document.getElementById('sHearth').value=localStorage.getItem('zuse_hearth')||''}catch(e){}
   [['sVetDay','vetDay'],['sVetNight','vetNight'],['sRescue','rescue'],['sWeightDrop','weightDrop']].forEach(([id,k])=>document.getElementById(id).value=cfg[k]||'');
   document.getElementById('homeStatus').textContent=cfg.homeLat!=null?`Set — ${cfg.homeLat.toFixed(5)}, ${cfg.homeLon.toFixed(5)} ${cfg.homeAcc!=null?`(±${cfg.homeAcc}m)`:'(accuracy unknown — re-set it)'}`:'Not set.';
   document.getElementById('sSyncUrl').value=cfg.syncUrl||'';
@@ -2651,7 +2655,30 @@ function openCamFull(){
 function closeCamFull(){document.getElementById('camFull').replaceChildren()}
 setInterval(renderCam,60000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){camLive(false);if(document.getElementById('camFull').firstChild)closeSheet()}else renderCam()});
+/* ---------------- Hearth (the home app on the server) ----------------
+   Tells Hearth when this dog's walk starts and ends, for its "every light off while everyone is out with the dogs"
+   rule; also on every open, so Hearth catches up. The address is the raw localStorage key zuse_hearth (Setup), or,
+   when that is empty, the camera address's tailnet host on Hearth's port 18795. Fire and forget, text/plain so no
+   CORS preflight. ended: the walk really ended here (an open with no walk only clears a walk this phone reported). */
+function hearthAddr(){
+  let s='';try{s=localStorage.getItem('zuse_hearth')||''}catch(e){}
+  if(s)return camBase(s);
+  const c=camAddr();if(!c)return '';
+  try{const u=new URL(c);return /\.ts\.net$/.test(u.hostname)?`https://${u.hostname}:18795`:''}catch(e){return ''}
+}
+function tellHearth(ended){
+  const b=hearthAddr();if(!b)return;
+  const out=!!walkState,start=out?+new Date(`${walkState.date}T${walkState.time}:00`):null;
+  try{fetch(b+'/api/walks/report',{method:'POST',mode:'cors',credentials:'omit',keepalive:true,headers:{'Content-Type':'text/plain'},
+    body:JSON.stringify({pet:PET||'zuse',walking:out,start,kind:out?walkState.kind||'walk':null,ended:!!ended})}).catch(()=>{})}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tellHearth()});
 document.addEventListener('change',ev=>{
+  if(ev.target.id==='sHearth'){
+    const v=camBase(ev.target.value);if(ev.target.value.trim()&&!v){toast('Needs an https:// address');return}
+    try{v?localStorage.setItem('zuse_hearth',v):localStorage.removeItem('zuse_hearth')}catch(e){}
+    ev.target.value=v;tellHearth();toast('Saved');return;
+  }
   if(ev.target.id!=='sCam')return;
   const v=camBase(ev.target.value);if(ev.target.value.trim()&&!v){toast('Needs an https:// address');return}
   try{v?localStorage.setItem('zuse_petcam',v):localStorage.removeItem('zuse_petcam')}catch(e){}
@@ -3267,7 +3294,7 @@ function tick(){
   applyTheme();renderWakeBtn();if(cfg.wakeOn)acquireWake();
   renderQuick();
   renderAllTypes();
-  renderAll();renderCam();renderWalkBar();renderVetBar();takeNative();if(walkState)armWalkAutoEnd();
+  renderAll();renderCam();renderWalkBar();renderVetBar();takeNative();if(walkState)armWalkAutoEnd();tellHearth();
   if(vetState){openVetSheet();toast('Vet visit resumed');}
   tick();setInterval(tick,20000);
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

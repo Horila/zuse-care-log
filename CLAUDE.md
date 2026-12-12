@@ -323,6 +323,11 @@ the TWA are unchanged. Contract: `version`, `setPlan(json)`, `notify(id,title,bo
   `{t:'walkstart'}` (page adopts it as `walkState`) and, on Not a walk, `{t:'walkcancel'}` (page drops it). The
   wait ends at `until`, on Not tonight, on a hand-started walk (`begin` clears EVE) or on `stopWalk`. Not sticky:
   if Android kills the process while waiting, the wait is gone. Rows logged in Hearth or on another phone don't arm it.
+- Hearth walk reports (2026-12-12, cache v34): `tellHearth(ended)` posts `{pet, walking, start, kind, ended}` as
+  text/plain (no preflight) to `<hearthAddr()>/api/walks/report` on walk start, adopted night walk, end, Not a walk,
+  page load and becoming visible. `hearthAddr()` = localStorage `zuse_hearth` (Setup "Hearth address"), else the
+  camera address's `*.ts.net` host on port 18795. Hearth uses it to turn every light off while both dogs are out and
+  both phones are away (Hearth `server/walks.py`). Never ship the tailnet host name in this public repo.
 - Widget: `QuickWidget` (Wee Wee / Poop) queues `{t,at}` through `QuickLog` into
   the same native queue as walks; `takeNative` logs it with the tap time and syncs.
   The tap also schedules a one-off `SyncJob`, which waits for `window.zuseReady`
