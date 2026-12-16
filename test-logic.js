@@ -70,7 +70,7 @@ const code = [
   grab('notifPlan'),
   grab('staleNote'), grab('ateOf'), grab('ateNote'), grab('lastMeal'), grab('adoptAte'), grab('ketoneNudge'), grab('urineVals'),
   grab('weightTrend'), grab('doseOffer'), grabConst('telHref'), grab('vetButtons'), grab('hypoNote'),
-  grab('camBase'), grab('camDrinks'),
+  grab('camBase'), grab('camDrinks'), grabConst('camName'),
 ].join('\n');
 
 // The extracted code reads free variables `entries` and `cfg`; bind them by
@@ -81,7 +81,7 @@ const api = new Function('T', 'esc', 'TYPE_ALIASES',
   'trackedStock,stockSame,mergeStockRow,stockStopped,tileId,quickTiles,lowStock,stockLabel,series,vetSummary,syncErr,isoBack,' +
   'syncPull,syncPush,applyTombs,currentRoutine,routineDone,forget,revive,queueUpd,sheetNote,carerOf,typeKeyFromSheetType,' +
   'extractQty,LOGGABLE,keyOf,cleanType,customKey,nameClash,mergeCustomTypes,adoptSrcType,notifPlan,' +
-  'staleNote,ateOf,ateNote,lastMeal,adoptAte,ketoneNudge,urineVals,weightTrend,doseOffer,vetButtons,hypoNote,camBase,camDrinks,' +
+  'staleNote,ateOf,ateNote,lastMeal,adoptAte,ketoneNudge,urineVals,weightTrend,doseOffer,vetButtons,hypoNote,camBase,camDrinks,camName,' +
   'setWin:w=>{stockWin=w},setState:(e,c)=>{entries=e;cfg=c},getState:()=>({entries,cfg})};')(T, esc, TYPE_ALIASES);
 
 const DAY = 864e5;
@@ -810,6 +810,9 @@ const on = (d, hhmm) => new Date(`${d}T${hhmm || '12:00'}:00`);
   eq(api.camBase('http://100.1.2.3:8099'), '', 'plain http is refused: the https page would block it anyway');
   eq(api.camBase('https://x/"onerror=alert(1)'), '', 'no quotes, so it is safe inside an href');
   eq(api.camBase(''), '', 'blank is blank');
+  for (const [id, name] of Object.entries({'living-room':'Landing', bedroom:'Bedroom', 'x5-1':'PC Cam', imou:'Imou wide lens', 'imou-2':'Imou moving lens'}))
+    eq(api.camName(id), name, id + ' uses Petcam camera label');
+  eq(api.camName('new-camera'), 'New camera', 'unknown camera keeps the derived label');
   const v = [{ dog: 'Zuse', start: '2026-11-19T13:21:11' }, { dog: 'Reggie', start: '2026-11-19T12:54:19' },
              { dog: 'Zuse', start: '2026-11-18T23:59:50' }, { dog: 'zuse', start: '2026-11-19T00:00:05' }];
   eq(api.camDrinks(v, 'zuse', '2026-11-19').length, 2, "Zuse's drinks today only, any case");

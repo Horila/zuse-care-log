@@ -469,6 +469,10 @@ most any of them does). Zuse only; Reggie's page hides the `hypo` type.
 
 ## Pet cam (`renderCam`)
 
+Camera labels match Petcam’s `live.html` `CAM_LABELS` exactly (Landing, PC Cam,
+Imou wide lens, Imou moving lens, Bedroom);
+its status API `name` is the camera id, so `camName` maps ids with a fallback for unknown cameras.
+
 A Today card showing the home cameras (petcam on the home server) and the
 current dog's bowl visits today. Display only: visits never become entries or
 reach the sheet, because petcam's dog naming has known misses.

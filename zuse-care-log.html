@@ -2614,7 +2614,7 @@ function camBase(s){s=String(s||'').trim().replace(/\/+$/,'');return /^https:\/\
 function camDrinks(visits,dog,day){return (visits||[]).filter(v=>String(v.dog||'').toLowerCase()===dog&&String(v.start||'').slice(0,10)===day)}
 let camSel='',camOn=false,camData=null;
 function camAddr(){try{return camBase(localStorage.getItem('zuse_petcam'))}catch(e){return ''}}
-const camName=s=>String(s).replace(/-/g,' ').replace(/^./,c=>c.toUpperCase());
+const camName=s=>({'living-room':'Landing','bedroom':'Bedroom','x5-1':'PC Cam','imou':'Imou wide lens','imou-2':'Imou moving lens'}[s]||String(s).replace(/-/g,' ').replace(/^./,c=>c.toUpperCase()));
 function camLive(on){
   const b=camAddr(),img=document.getElementById('camImg');camOn=!!(on&&b&&camSel);
   document.getElementById('camLiveBtn').textContent=camOn?'■ Stop':'▶ Live';
