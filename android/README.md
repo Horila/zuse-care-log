@@ -48,8 +48,8 @@ not your upload key: sideloading over it will fail; upload this build to Play in
 ## Versions
 
 Bump `--version-code` (and `--version-name`) in `build.sh` on every release you install.
-Android refuses a lower versionCode than the installed one. Current: versionCode 10, "3.7"
-(3.7 only drops the microphone permission the removed Pet cam card used; phones on 3.6 work the same). `version()` in
+Android refuses a lower versionCode than the installed one. Current: versionCode 11, "3.8"
+(3.8: clear widget buttons with a thin outline, so the wallpaper shows; 3.7 only drops the microphone permission the removed Pet cam card used; phones on 3.6 work the same). `version()` in
 `MainActivity.java` returns the same name; keep them together.
 
 ## Your data

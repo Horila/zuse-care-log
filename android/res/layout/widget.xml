@@ -20,8 +20,11 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="Zuse 💧 Wee"
-            android:textColor="#E6EDF3"
-            android:textSize="13sp" />
+            android:textColor="#FFFFFF"
+            android:shadowColor="#F0000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
+            android:textSize="12sp" />
         <TextView
             android:id="@+id/poop"
             android:layout_width="0dp"
@@ -31,8 +34,11 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="Zuse 💩 Poop"
-            android:textColor="#E6EDF3"
-            android:textSize="13sp" />
+            android:textColor="#FFFFFF"
+            android:shadowColor="#F0000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
+            android:textSize="12sp" />
     </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"
@@ -49,8 +55,11 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="Reggie 💧 Wee"
-            android:textColor="#E6EDF3"
-            android:textSize="13sp" />
+            android:textColor="#FFFFFF"
+            android:shadowColor="#F0000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
+            android:textSize="12sp" />
         <TextView
             android:id="@+id/rpoop"
             android:layout_width="0dp"
@@ -60,7 +69,10 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="Reggie 💩 Poop"
-            android:textColor="#E6EDF3"
-            android:textSize="13sp" />
+            android:textColor="#FFFFFF"
+            android:shadowColor="#F0000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

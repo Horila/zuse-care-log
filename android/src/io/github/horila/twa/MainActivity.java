@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
     class Bridge {
         boolean ok() { return inApp(pageUrl); }
 
-        @JavascriptInterface public String version() { return "3.7"; }
+        @JavascriptInterface public String version() { return "3.8"; }
 
         /** The walk in progress's route so far, as [[lat,lon,ms],...]. Read it before stopWalk, which clears it. */
         @JavascriptInterface public String walkTrack() { return ok() ? WalkService.track(MainActivity.this) : "[]"; }
