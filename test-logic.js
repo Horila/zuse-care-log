@@ -70,7 +70,7 @@ const code = [
   grab('notifPlan'),
   grab('staleNote'), grab('ateOf'), grab('ateNote'), grab('lastMeal'), grab('adoptAte'), grab('ketoneNudge'), grab('urineVals'),
   grab('weightTrend'), grab('doseOffer'), grabConst('telHref'), grab('vetButtons'), grab('hypoNote'),
-  grab('camBase'), grab('camDrinks'), grabConst('camName'),
+  grab('httpsBase'), grab('hearthFromOld'),
 ].join('\n');
 
 // The extracted code reads free variables `entries` and `cfg`; bind them by
@@ -81,7 +81,7 @@ const api = new Function('T', 'esc', 'TYPE_ALIASES',
   'trackedStock,stockSame,mergeStockRow,stockStopped,tileId,quickTiles,lowStock,stockLabel,series,vetSummary,syncErr,isoBack,' +
   'syncPull,syncPush,applyTombs,currentRoutine,routineDone,forget,revive,queueUpd,sheetNote,carerOf,typeKeyFromSheetType,' +
   'extractQty,LOGGABLE,keyOf,cleanType,customKey,nameClash,mergeCustomTypes,adoptSrcType,notifPlan,' +
-  'staleNote,ateOf,ateNote,lastMeal,adoptAte,ketoneNudge,urineVals,weightTrend,doseOffer,vetButtons,hypoNote,camBase,camDrinks,camName,' +
+  'staleNote,ateOf,ateNote,lastMeal,adoptAte,ketoneNudge,urineVals,weightTrend,doseOffer,vetButtons,hypoNote,httpsBase,hearthFromOld,' +
   'setWin:w=>{stockWin=w},setState:(e,c)=>{entries=e;cfg=c},getState:()=>({entries,cfg})};')(T, esc, TYPE_ALIASES);
 
 const DAY = 864e5;
@@ -804,21 +804,18 @@ const on = (d, hhmm) => new Date(`${d}T${hhmm || '12:00'}:00`);
   ok(!/\b0\d{3,4} ?\d{3} ?\d{3,4}\b/.test(js.replace(/placeholder="[^"]*"/g, '')), 'and no phone number is written into the app itself');
 }
 
-/* ---- pet cam: an https address only, and today's drinks for this dog ---- */
+/* ---- Hearth address: https only, and carried over from the removed camera address ---- */
 {
-  eq(api.camBase(' https://h.example.ts.net/neon/ '), 'https://h.example.ts.net/neon', 'address trimmed, trailing slash dropped');
-  eq(api.camBase('http://100.1.2.3:8099'), '', 'plain http is refused: the https page would block it anyway');
-  eq(api.camBase('https://x/"onerror=alert(1)'), '', 'no quotes, so it is safe inside an href');
-  eq(api.camBase(''), '', 'blank is blank');
-  for (const [id, name] of Object.entries({'living-room':'Landing', bedroom:'Bedroom', 'x5-1':'PC Cam', imou:'Imou wide lens', 'imou-2':'Imou moving lens'}))
-    eq(api.camName(id), name, id + ' uses Petcam camera label');
-  eq(api.camName('new-camera'), 'New camera', 'unknown camera keeps the derived label');
-  const v = [{ dog: 'Zuse', start: '2026-11-19T13:21:11' }, { dog: 'Reggie', start: '2026-11-19T12:54:19' },
-             { dog: 'Zuse', start: '2026-11-18T23:59:50' }, { dog: 'zuse', start: '2026-11-19T00:00:05' }];
-  eq(api.camDrinks(v, 'zuse', '2026-11-19').length, 2, "Zuse's drinks today only, any case");
-  eq(api.camDrinks(v, 'reggie', '2026-11-19').length, 1, "Reggie's page counts Reggie's");
-  eq(api.camDrinks(undefined, 'zuse', '2026-11-19').length, 0, 'no visit list, no drinks');
+  eq(api.httpsBase(' https://h.example.ts.net/neon/ '), 'https://h.example.ts.net/neon', 'address trimmed, trailing slash dropped');
+  eq(api.httpsBase('http://100.1.2.3:8099'), '', 'plain http is refused: the https page would block it anyway');
+  eq(api.httpsBase('https://x/"onerror=alert(1)'), '', 'no quotes');
+  eq(api.httpsBase(''), '', 'blank is blank');
+  eq(api.hearthFromOld('', 'https://h.example.ts.net/neon'), 'https://h.example.ts.net:18795', 'the old camera address gives the Hearth address');
+  eq(api.hearthFromOld('https://mine.example', 'https://h.example.ts.net/neon'), 'https://mine.example', 'a typed Hearth address wins');
+  eq(api.hearthFromOld('', 'https://cam.example/neon'), '', 'any other host gives nothing');
+  eq(api.hearthFromOld('', ''), '', 'nothing set, nothing made up');
   ok(!/tail[a-z0-9]+\.ts\.net/.test(js), 'and the tailnet address is not written into the app itself');
+  ok(!/camLive|renderCam|camSheet|api\/petcam/.test(src), 'no camera code left in the app');
 }
 
 /* ---- weight: a trailing 90-day high, tested on his real weigh-ins ---- */

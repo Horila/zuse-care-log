@@ -343,17 +343,6 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
     <div class="cards" id="glance"></div>
   </section>
 
-  <section id="camSec" style="display:none">
-    <div class="shead"><h2>Pet cam</h2><span class="note" id="camNote"></span></div>
-    <div class="pillrow" id="camPick" style="margin-bottom:9px"></div>
-    <div class="card" style="padding:0;overflow:hidden;position:relative">
-      <img id="camImg" alt="Pet camera picture" style="display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--surf2)">
-      <button class="pill" id="camLiveBtn" style="position:absolute;right:8px;bottom:8px" onclick="camLive(!camOn)">▶ Live</button>
-    </div>
-    <p class="note" id="camWhere" style="margin-top:8px"></p>
-    <div id="camVisits"></div>
-  </section>
-
   <section id="vetSec">
     <div class="shead"><h2>Emergency vet</h2></div>
     <div id="vetCard"></div>
@@ -459,11 +448,10 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
     </div>
   </section>
   <section>
-    <div class="shead"><h2>Pet camera</h2></div>
+    <div class="shead"><h2>Hearth</h2></div>
     <div class="card">
-      <div class="fld" style="margin-bottom:0"><label>Camera address (https)</label><input id="sCam" type="url" inputmode="url" placeholder="https://…/neon"></div>
-      <div class="fld" style="margin:12px 0 0"><label>Hearth address (https), for the lights while you walk</label><input id="sHearth" type="url" inputmode="url" placeholder="Empty: same server as the camera"></div>
-      <p class="note" style="margin-top:8px">The Pet cam card on Today shows the home cameras and today's bowl visits. It only loads on a phone connected to the home network. Blank hides the card. Stays on this phone, shared by both dogs.</p>
+      <div class="fld" style="margin-bottom:0"><label>Hearth address (https), for the lights while you walk</label><input id="sHearth" type="url" inputmode="url" placeholder="https://…"></div>
+      <p class="note" style="margin-top:8px">Tells Hearth when a walk starts and ends, so it can turn the lights off while everyone is out. Blank turns this off. Stays on this phone, shared by both dogs.</p>
     </div>
   </section>
   <section>
@@ -733,16 +721,6 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
     <button class="btn sec" style="width:auto;margin:0;padding:9px 14px" onclick="closeSheet()">Close</button>
   </div>
   <div id="walkMap"></div>
-</div>
-
-<div class="sheet" id="camSheet">
-  <div class="grab"></div>
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
-    <h2 style="margin:0;font-size:16px">Pet cam</h2>
-    <a class="note" id="camOut" target="_blank" rel="noopener">Open in browser</a>
-    <button class="btn sec" style="width:auto;margin:0;padding:9px 14px" onclick="closeSheet()">Close</button>
-  </div>
-  <div id="camFull"></div>
 </div>
 
 <div id="toast"></div>
@@ -2560,7 +2538,6 @@ function renderSettings(){
   document.getElementById('sPm').value=cfg.pmTime;
   document.getElementById('sGap').value=cfg.gap;
   document.getElementById('sCarer').value=cfg.carer||'';
-  try{document.getElementById('sCam').value=localStorage.getItem('zuse_petcam')||''}catch(e){}
   try{document.getElementById('sHearth').value=localStorage.getItem('zuse_hearth')||''}catch(e){}
   [['sVetDay','vetDay'],['sVetNight','vetNight'],['sRescue','rescue'],['sWeightDrop','weightDrop']].forEach(([id,k])=>document.getElementById(id).value=cfg[k]||'');
   document.getElementById('homeStatus').textContent=cfg.homeLat!=null?`Set — ${cfg.homeLat.toFixed(5)}, ${cfg.homeLon.toFixed(5)} ${cfg.homeAcc!=null?`(±${cfg.homeAcc}m)`:'(accuracy unknown — re-set it)'}`:'Not set.';
@@ -2605,67 +2582,24 @@ document.addEventListener('change',ev=>{
   cfg[m]=ev.target.value.trim();saveCfg();renderAll();toast('Saved');
 });
 
-/* ---------------- pet camera ----------------
-   petcam on the home server, read through Neon's https relay (the page is https, so the http recorder
-   is blocked as mixed content; Neon sends CORS for this origin). Display only: visits never become
-   entries or reach the sheet, because the dog naming has known misses. The address is one raw
-   localStorage key, so both dogs' pages share it; the repo is public, so it is typed in, never shipped. */
-function camBase(s){s=String(s||'').trim().replace(/\/+$/,'');return /^https:\/\/[^\s/?#"'<>]+(\/[^\s?#"'<>]*)?$/.test(s)?s:''}
-function camDrinks(visits,dog,day){return (visits||[]).filter(v=>String(v.dog||'').toLowerCase()===dog&&String(v.start||'').slice(0,10)===day)}
-let camSel='',camOn=false,camData=null;
-function camAddr(){try{return camBase(localStorage.getItem('zuse_petcam'))}catch(e){return ''}}
-const camName=s=>({'living-room':'Landing','bedroom':'Bedroom','x5-1':'PC Cam','imou':'Imou wide lens','imou-2':'Imou moving lens'}[s]||String(s).replace(/-/g,' ').replace(/^./,c=>c.toUpperCase()));
-function camLive(on){
-  const b=camAddr(),img=document.getElementById('camImg');camOn=!!(on&&b&&camSel);
-  document.getElementById('camLiveBtn').textContent=camOn?'■ Stop':'▶ Live';
-  // the stream is 720p at 15 fps and keeps the recorder's full-rate decoder running, so only on a tap
-  if(camOn)img.src=b+'/api/petcam/live?cam='+encodeURIComponent(camSel);
-  else if(b&&camSel)img.src=b+'/api/petcam/image?f=latest-'+encodeURIComponent(camSel)+'.jpg&t='+Date.now();
-  else img.removeAttribute('src');
-}
-function camShow(f){const b=camAddr();if(!b)return;camLive(false);document.getElementById('camImg').src=b+'/api/petcam/image?f='+encodeURIComponent(f)}
-async function renderCam(){
-  const b=camAddr(),$=id=>document.getElementById(id);
-  $('camSec').style.display=b?'':'none';
-  if(!b){camLive(false);return}
-  if(document.hidden||!$('v-today').classList.contains('on'))return;
-  // ponytail: fetches the whole visit list (up to 1000 rows) each minute; ask petcam for one day if data use matters
-  try{const r=await fetch(b+'/api/petcam/status',{cache:'no-store'});if(!r.ok)throw 0;camData=await r.json()}catch(e){camData=null}
-  if(!camData){camSel='';camLive(false);$('camNote').textContent='camera unreachable';$('camPick').innerHTML='';$('camVisits').innerHTML='';
-    $('camWhere').textContent='Needs this phone on the home network (Tailscale), and the recorder running.';return}
-  const cams=(camData.cameras||[]).map(c=>c.name).filter(c=>/^[a-z0-9-]+$/.test(c));
-  if(!cams.includes(camSel)){camSel=cams[0]||'';camLive(false)}else if(!camOn)camLive(false);
-  $('camPick').innerHTML=cams.map(c=>`<button class="pill${c===camSel?' on':''}" onclick="camSel='${esc(c)}';camLive(camOn);renderCam()">${esc(camName(c))}</button>`).join('');
-  $('camWhere').textContent=Object.entries(camData.where||{}).map(([d,w])=>{const a=Math.round(w.age||0);
-    return `${d}: ${camName(w.camera||'')}, ${a<90?a+' s':a<5400?Math.round(a/60)+' min':Math.round(a/3600)+' h'} ago`}).join(' · ');
-  const list=camDrinks(camData.visits,PET||'zuse',iso(new Date())).filter(v=>/^visits\/[\w-]+\.jpg$/.test(v.photo));
-  $('camNote').textContent=`${list.length} drink${list.length===1?'':'s'} today`;
-  $('camVisits').innerHTML=list.slice(0,12).map(v=>`<button class="pill" style="margin:0 6px 6px 0" onclick="camShow('${esc(v.photo)}')">💧 ${esc(String(v.start).slice(11,16))} · ${+v.seconds||0}s</button>`).join('')+
-    `<button class="btn sec" style="margin-top:6px" onclick="openCamFull()">🎛 Pan, listen, talk, snapshots</button>`;
-}
-// petcam's own page (/petcam/ on the same host) in a frame: its pan, sound and talk run on its own origin,
-// so they need no CORS here and follow petcam's changes. Removed on close, so the stream and the mic stop.
-function camFullUrl(){const b=camAddr();return b?new URL(b).origin+'/petcam/':''}
-function openCamFull(){
-  const u=camFullUrl();if(!u)return;camLive(false);
-  const f=document.createElement('iframe');f.src=u;f.allow='microphone; autoplay';
-  f.style.cssText='width:100%;height:calc(88vh - 90px);border:0;border-radius:12px;background:var(--surf2)';
-  document.getElementById('camFull').replaceChildren(f);document.getElementById('camOut').href=u;openSheet('camSheet');
-}
-function closeCamFull(){document.getElementById('camFull').replaceChildren()}
-setInterval(renderCam,60000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){camLive(false);if(document.getElementById('camFull').firstChild)closeSheet()}else renderCam()});
 /* ---------------- Hearth (the home app on the server) ----------------
    Tells Hearth when this dog's walk starts and ends, for its "every light off while everyone is out with the dogs"
-   rule; also on every open, so Hearth catches up. The address is the raw localStorage key zuse_hearth (Setup), or,
-   when that is empty, the camera address's tailnet host on Hearth's port 18795. Fire and forget, text/plain so no
-   CORS preflight. ended: the walk really ended here (an open with no walk only clears a walk this phone reported). */
-function hearthAddr(){
-  let s='';try{s=localStorage.getItem('zuse_hearth')||''}catch(e){}
-  if(s)return camBase(s);
-  const c=camAddr();if(!c)return '';
-  try{const u=new URL(c);return /\.ts\.net$/.test(u.hostname)?`https://${u.hostname}:18795`:''}catch(e){return ''}
+   rule; also on every open, so Hearth catches up. The address is the raw localStorage key zuse_hearth
+   (Setup), typed in and never shipped: the repo is public. Blank = off. Fire and forget, text/plain so no CORS
+   preflight. ended: the walk really ended here (an open with no walk only clears a walk this phone reported). */
+function httpsBase(s){s=String(s||'').trim().replace(/\/+$/,'');return /^https:\/\/[^\s/?#"'<>]+(\/[^\s?#"'<>]*)?$/.test(s)?s:''}
+/* Phones set up before the camera card was removed (cache v36) had only a camera address, and Hearth's was worked out
+   from it. Save that as the Hearth address once, then drop the old key, so walks keep turning the lights off. */
+function hearthFromOld(hearth,old){
+  if(hearth)return hearth;
+  try{const u=new URL(httpsBase(old));return /\.ts\.net$/.test(u.hostname)?`https://${u.hostname}:18795`:''}catch(e){return ''}
 }
+function moveOldAddr(){
+  try{const old=localStorage.getItem('zuse_petcam');if(old===null)return;
+    const h=hearthFromOld(localStorage.getItem('zuse_hearth')||'',old);if(h)localStorage.setItem('zuse_hearth',h);
+    localStorage.removeItem('zuse_petcam')}catch(e){}
+}
+function hearthAddr(){try{return httpsBase(localStorage.getItem('zuse_hearth'))}catch(e){return ''}}
 function tellHearth(ended){
   const b=hearthAddr();if(!b)return;
   const out=!!walkState,start=out?+new Date(`${walkState.date}T${walkState.time}:00`):null;
@@ -2674,15 +2608,10 @@ function tellHearth(ended){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tellHearth()});
 document.addEventListener('change',ev=>{
-  if(ev.target.id==='sHearth'){
-    const v=camBase(ev.target.value);if(ev.target.value.trim()&&!v){toast('Needs an https:// address');return}
-    try{v?localStorage.setItem('zuse_hearth',v):localStorage.removeItem('zuse_hearth')}catch(e){}
-    ev.target.value=v;tellHearth();toast('Saved');return;
-  }
-  if(ev.target.id!=='sCam')return;
-  const v=camBase(ev.target.value);if(ev.target.value.trim()&&!v){toast('Needs an https:// address');return}
-  try{v?localStorage.setItem('zuse_petcam',v):localStorage.removeItem('zuse_petcam')}catch(e){}
-  ev.target.value=v;camSel='';renderCam();toast('Saved');
+  if(ev.target.id!=='sHearth')return;
+  const v=httpsBase(ev.target.value);if(ev.target.value.trim()&&!v){toast('Needs an https:// address');return}
+  try{v?localStorage.setItem('zuse_hearth',v):localStorage.removeItem('zuse_hearth')}catch(e){}
+  ev.target.value=v;tellHearth();toast('Saved');
 });
 
 /* ---------------- Google Sheet sync ---------------- */
@@ -2939,7 +2868,6 @@ function closeSheet(){
   document.getElementById('featuresSheet').classList.remove('on');
   document.getElementById('typeSheet').classList.remove('on');
   document.getElementById('mapSheet').classList.remove('on');clearInterval(mapPoll);mapPoll=null;mapGen++;
-  document.getElementById('camSheet').classList.remove('on');closeCamFull();
 }
 function saveEntry(){
   const o={type:document.getElementById('fType').value,
@@ -3050,7 +2978,6 @@ function nav(v){
   if(v==='hist'){renderFilters();renderHist()}
   if(v==='trend')renderCharts();
   if(v==='stock')renderStockAll();
-  if(v==='today')renderCam();else if(camOn)camLive(false);
   if(v==='set')renderSettings();
   if(v==='today'&&dayOffset!==0){dayOffset=0;renderToday()}
 }
@@ -3294,7 +3221,7 @@ function tick(){
   applyTheme();renderWakeBtn();if(cfg.wakeOn)acquireWake();
   renderQuick();
   renderAllTypes();
-  renderAll();renderCam();renderWalkBar();renderVetBar();takeNative();if(walkState)armWalkAutoEnd();tellHearth();
+  moveOldAddr();renderAll();renderWalkBar();renderVetBar();takeNative();if(walkState)armWalkAutoEnd();tellHearth();
   if(vetState){openVetSheet();toast('Vet visit resumed');}
   tick();setInterval(tick,20000);
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
